@@ -1,0 +1,15 @@
+expense-tracker/
+├── .env
+├── package.json
+├── server.js
+├── models/
+│   ├── User.js
+│   └── Expense.js
+├── middleware/
+│   └── auth.js
+├── routes/
+│   ├── auth.js
+│   ├── expenses.js
+│   └── analytics.js
+└── public/
+    └── index.html

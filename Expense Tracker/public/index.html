@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Expense Tracker Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 1000px; margin: 30px auto; padding: 0 20px; }
+    h1 { color: #222; }
+    .cards { display: flex; gap: 20px; margin: 20px 0; }
+    .card { background: #f4f6f8; padding: 20px; border-radius: 10px; flex: 1; text-align: center; }
+    .card h3 { margin: 0 0 8px; font-size: 14px; color: #666; }
+    .card p { margin: 0; font-size: 28px; font-weight: bold; color: #2a7; }
+    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 30px; }
+    canvas { background: #fff; border-radius: 10px; padding: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+    .row { display: flex; gap: 10px; margin-bottom: 20px; }
+    input, select, button { padding: 10px; border-radius: 6px; border: 1px solid #ccc; }
+    button { background: #2a7; color: white; border: none; cursor: pointer; }
+    button:hover { background: #1d5; }
+    #status { color: #c00; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>💰 Expense Tracker</h1>
+
+  <!-- Login / Register -->
+  <div id="auth">
+    <div class="row">
+      <input id="name" placeholder="Name (register only)" />
+      <input id="email" placeholder="Email" />
+      <input id="password" type="password" placeholder="Password" />
+    </div>
+    <div class="row">
+      <button onclick="register()">Register</button>
+      <button onclick="login()">Login</button>
+    </div>
+    <p id="status"></p>
+  </div>
+
+  <!-- Dashboard (hidden until logged in) -->
+  <div id="dashboard" style="display:none">
+    <div class="cards">
+      <div class="card"><h3>Total Spent</h3><p id="total">₹0</p></div>
+      <div class="card"><h3>Categories</h3><p id="catCount">0</p></div>
+    </div>
+
+    <h3>Add Expense</h3>
+    <div class="row">
+      <input id="amount" type="number" placeholder="Amount" />
+      <select id="category">
+        <option>Food</option><option>Transport</option><option>Utilities</option>
+        <option>Entertainment</option><option>Health</option>
+        <option>Shopping</option><option>Other</option>
+      </select>
+      <input id="desc" placeholder="Description" />
+      <input id="date" type="date" />
+      <button onclick="addExpense()">Add</button>
+    </div>
+
+    <div class="charts">
+      <div><h3>By Category</h3><canvas id="pieChart"></canvas></div>
+      <div><h3>Monthly Trend</h3><canvas id="barChart"></canvas></div>
+    </div>
+
+    <button style="margin-top:20px" onclick="logout()">Logout</button>
+  </div>
+
+<script>
+let token = localStorage.getItem('token');
+let pieChart, barChart;
+
+const API = '/api';
+
+async function api(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(API + path, { ...options, headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || 'Request failed');
+  return data;
+}
+
+async function register() {
+  try {
+    const data = await api('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: name.value, email: email.value, password: password.value
+      })
+    });
+    token = data.token;
+    localStorage.setItem('token', token);
+    showDashboard();
+  } catch (e) { status.textContent = e.message; }
+}
+
+async function login() {
+  try {
+    const data = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.value, password: password.value })
+    });
+    token = data.token;
+    localStorage.setItem('token', token);
+    showDashboard();
+  } catch (e) { status.textContent = e.message; }
+}
+
+function logout() {
+  token = null;
+  localStorage.removeItem('token');
+  location.reload();
+}
+
+async function addExpense() {
+  try {
+    await api('/expenses', {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: Number(amount.value),
+        category: category.value,
+        description: desc.value,
+        date: date.value || undefined
+      })
+    });
+    amount.value = ''; desc.value = '';
+    loadDashboard();
+  } catch (e) { alert(e.message); }
+}
+
+async function loadDashboard() {
+  const [cats, months, totalData] = await Promise.all([
+    api('/analytics/category-summary'),
+    api('/analytics/monthly-trend'),
+    api('/analytics/total')
+  ]);
+
+  total.textContent = '₹' + totalData.total.toLocaleString();
+  catCount.textContent = cats.length;
+
+  if (pieChart) pieChart.destroy();
+  if (barChart) barChart.destroy();
+
+  pieChart = new Chart(pieChart_ctx(), {
+    type: 'pie',
+    data: {
+      labels: cats.map(c => c.category),
+      datasets: [{
+        data: cats.map(c => c.total),
+        backgroundColor: ['#FF6384','#36A2EB','#FFCE56','#4BC0C0','#9966FF','#FF9F40','#C9CBCF']
+      }]
+    }
+  });
+
+  barChart = new Chart(barChart_ctx(), {
+    type: 'bar',
+    data: {
+      labels: months.map(m => m.month),
+      datasets: [{
+        label: 'Spending',
+        data: months.map(m => m.total),
+        backgroundColor: '#36A2EB'
+      }]
+    },
+    options: { scales: { y: { beginAtZero: true } } }
+  });
+}
+
+// Chart.js requires a canvas element or its context
+const pieChart_ctx = () => document.getElementById('pieChart').getContext('2d');
+const barChart_ctx = () => document.getElementById('barChart').getContext('2d');
+
+async function showDashboard() {
+  auth.style.display = 'none';
+  dashboard.style.display = 'block';
+  await loadDashboard();
+}
+
+// Auto-login if token exists
+if (token) showDashboard();
+</script>
+</body>
+</html>
